@@ -26,6 +26,14 @@ export async function migrate(url: string, log = console.log) {
 }
 
 async function main() {
+  // DATABASE_URL from .env.local / .env when not already set in the shell.
+  for (const file of [".env.local", ".env"]) {
+    try {
+      process.loadEnvFile(file);
+    } catch {
+      // Missing file: nothing to load.
+    }
+  }
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is required");
   await migrate(url);
