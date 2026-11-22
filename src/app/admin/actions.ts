@@ -7,6 +7,8 @@ import { checkRateLimit } from "@/lib/ai/rate-limit";
 import {
   CardEditSchema,
   DealEditSchema,
+  deleteCard,
+  restoreRemovedCard,
   setDealPublication,
   setSourceReviewed,
   updateCard,
@@ -88,4 +90,21 @@ export async function reviewSourceAction(form: FormData) {
   const notes = String(form.get("notes") ?? "").trim().slice(0, 2000) || null;
   await setSourceReviewed(id, form.get("reviewed") === "true", notes, session.email);
   revalidatePublic();
+}
+
+export async function deleteCardAction(form: FormData) {
+  const session = await requireAdmin();
+  const id = String(form.get("id"));
+  if (!uuid.safeParse(id).success || form.get("confirm") !== "yes") return;
+  const r = await deleteCard(id, session.email);
+  if (r.ok) revalidatePublic();
+  redirect(`/admin/cards?${r.ok ? "da_xoa" : "loi"}=${encodeURIComponent(r.ok ? r.message : `${r.message} ${r.errors?.join("; ") ?? ""}`)}`);
+}
+
+export async function restoreCardAction(form: FormData) {
+  const session = await requireAdmin();
+  const slug = String(form.get("slug") ?? "");
+  if (!/^[a-z0-9-]{1,120}$/.test(slug)) return;
+  await restoreRemovedCard(slug, session.email);
+  revalidatePath("/admin/cards");
 }

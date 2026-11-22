@@ -191,7 +191,10 @@ export async function withdrawExpiredDeals(actorEmail: string): Promise<ActionRe
 export async function listAdminCards() {
   return getSql()`
     select c.id, c.slug, c.name, c.verification_status, c.is_active, c.is_featured, c.is_demo, c.annual_fee_vnd, c.updated_at,
-      b.name as bank_name, s.url as source_url, s.verified_at as source_verified_at
+      b.name as bank_name, s.url as source_url, s.verified_at as source_verified_at,
+      (select count(*)::int from deal_cards dc where dc.card_id = c.id
+        and (select count(*) from deal_cards x where x.deal_id = dc.deal_id) = 1) as deals_only_this_card,
+      (select count(*)::int from deal_cards dc where dc.card_id = c.id) as deal_count
     from credit_cards c join banks b on b.id = c.bank_id left join sources s on s.id = c.source_id
     order by c.updated_at desc limit 500`;
 }
@@ -230,6 +233,60 @@ export async function updateCard(id: string, input: CardEdit, actorEmail: string
     return { ok: false, message: "Cơ sở dữ liệu từ chối thay đổi.", errors: [e instanceof Error ? e.message : String(e)] };
   }
   return { ok: true, message: "Đã lưu thẻ." };
+}
+
+/** What deleting a card would also change, shown before confirming. */
+export async function cardDeletionImpact(id: string) {
+  const [r] = await getSql()`
+    select
+      count(*) filter (where n = 1)::int as deals_removed,
+      count(*) filter (where n > 1)::int as deals_unlinked
+    from (
+      select dc.deal_id, (select count(*) from deal_cards x where x.deal_id = dc.deal_id) as n
+      from deal_cards dc where dc.card_id = ${id}
+    ) t`;
+  return { deals_removed: Number(r?.deals_removed ?? 0), deals_unlinked: Number(r?.deals_unlinked ?? 0) };
+}
+
+/**
+ * Deletes a card. Deals that apply only to this card are deleted with it; other
+ * deals just lose the link. The slug is remembered so imports skip it.
+ */
+export async function deleteCard(id: string, actorEmail: string): Promise<ActionResult> {
+  const card = await getAdminCard(id);
+  if (!card) return { ok: false, message: "Không tìm thấy thẻ." };
+  try {
+    const removed = await withAdminTx(async (tx) => {
+      const only = await tx`
+        select dc.deal_id from deal_cards dc
+        where dc.card_id = ${id} and (select count(*) from deal_cards x where x.deal_id = dc.deal_id) = 1`;
+      const dealIds = only.map((r) => r.deal_id as string);
+      if (dealIds.length) await tx`delete from deals where id in ${tx(dealIds)}`;
+      await tx`delete from deal_cards where card_id = ${id}`;
+      await tx`delete from credit_cards where id = ${id}`;
+      await tx`
+        insert into removed_cards ${tx({ slug: String(card.slug), name: String(card.name), removed_by: actorEmail })}
+        on conflict (slug) do update set name = excluded.name, removed_by = excluded.removed_by, removed_at = now()`;
+      await tx`insert into admin_audit_log ${tx({ actor_email: actorEmail, action: "delete_card", entity_type: "card", entity_id: id, details: tx.json({ slug: String(card.slug), name: String(card.name), deals_deleted: dealIds.length }) })}`;
+      return dealIds.length;
+    });
+    return { ok: true, message: `Đã xoá thẻ ${String(card.name)}${removed ? ` và ${removed} ưu đãi chỉ áp dụng cho thẻ này` : ""}.` };
+  } catch (e) {
+    return { ok: false, message: "Cơ sở dữ liệu từ chối xoá thẻ.", errors: [e instanceof Error ? e.message : String(e)] };
+  }
+}
+
+export async function listRemovedCards() {
+  return getSql()`select slug, name, removed_by, removed_at from removed_cards order by removed_at desc limit 200`;
+}
+
+/** Lets imports create the card again. */
+export async function restoreRemovedCard(slug: string, actorEmail: string): Promise<ActionResult> {
+  await withAdminTx(async (tx) => {
+    await tx`delete from removed_cards where slug = ${slug}`;
+    await tx`insert into admin_audit_log ${tx({ actor_email: actorEmail, action: "restore_card", entity_type: "card", entity_id: null, details: tx.json({ slug }) })}`;
+  });
+  return { ok: true, message: "Thẻ có thể được nhập lại." };
 }
 
 export async function listAdminSources() {

@@ -84,3 +84,58 @@ d("admin: choosing the eligible cards of a deal (PostgreSQL)", () => {
     expect(after.cards.map((c) => c.card_id)).toEqual(before.cards.map((c) => c.card_id));
   });
 });
+
+d("admin: deleting a card (PostgreSQL)", () => {
+  it("deletes deals that only apply to it, unlinks the others, and keeps it out of later imports", async () => {
+    const [row] = await sql`
+      select dc.card_id from deal_cards dc
+      group by dc.card_id
+      having bool_or((select count(*) from deal_cards x where x.deal_id = dc.deal_id) = 1)
+        and bool_or((select count(*) from deal_cards x where x.deal_id = dc.deal_id) > 1)
+      limit 1`;
+    if (!row) {
+      throw new Error("seed has no card with both single-card and shared deals");
+    }
+    const id = String(row.card_id);
+    const [card] = await sql`select slug, name, bank_id from credit_cards where id = ${id}`;
+    const impact = await admin.cardDeletionImpact(id);
+    expect(impact.deals_removed).toBeGreaterThan(0);
+    expect(impact.deals_unlinked).toBeGreaterThan(0);
+    const shared = await sql`
+      select dc.deal_id from deal_cards dc where dc.card_id = ${id}
+        and (select count(*) from deal_cards x where x.deal_id = dc.deal_id) > 1`;
+    const dealsBefore = (await sql`select count(*)::int as n from deals`)[0].n;
+
+    const r = await admin.deleteCard(id, "test@example.com");
+    expect(r.ok).toBe(true);
+    expect(await sql`select 1 from credit_cards where id = ${id}`).toHaveLength(0);
+    expect((await sql`select count(*)::int as n from deals`)[0].n).toBe(dealsBefore - impact.deals_removed);
+    for (const s of shared) expect(await sql`select 1 from deals where id = ${s.deal_id}`).toHaveLength(1);
+    expect((await admin.listRemovedCards()).map((x) => x.slug)).toContain(card.slug);
+
+    const { runImport } = await import("@/lib/admin/import");
+    const [bank] = await sql`select slug from banks where id = ${card.bank_id}`;
+    const [other] = await sql`select slug from credit_cards limit 1`;
+    const deal = {
+      import_key: "removed-card-test", title: "T", description: "T", category_slug: "chi-tieu-chung",
+      benefit_type: "cashback", offer_type: "ongoing", percentage: 1, payment_channel: "both", merchant_scope: "category_wide",
+    };
+    const report = await sql.begin((tx) =>
+      runImport(tx, {
+        cards: [{ slug: card.slug, bank_slug: bank.slug, name: card.name }],
+        card_details: [{ slug: card.slug, network: "Visa" }],
+        deals: [
+          { ...deal, cards: [{ card_slug: card.slug }] },
+          { ...deal, import_key: "removed-card-test-2", cards: [{ card_slug: card.slug }, { card_slug: other.slug }] },
+        ],
+      }, { mode: "admin", dryRun: true }),
+    );
+    expect(report.errors).toEqual([]);
+    expect(report.warnings.map((w) => w.message).join(" | ")).toMatch(/đã bị xoá.*đã bị xoá.*Bỏ qua: chỉ áp dụng.*Bỏ thẻ đã xoá/);
+    expect(report.counts.cards.create).toBe(0);
+    expect(report.counts.deals.create).toBe(1);
+
+    expect((await admin.restoreRemovedCard(String(card.slug), "test@example.com")).ok).toBe(true);
+    expect((await admin.listRemovedCards()).map((x) => x.slug)).not.toContain(card.slug);
+  });
+});

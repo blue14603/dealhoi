@@ -65,6 +65,7 @@ export default async function AdminGuide() {
 
       <Section id="the" title="4. Hoàn thiện và xác minh thẻ">
         <p>Ở <Link href="/admin/cards" className="text-brand hover:underline">Thẻ</Link>, bấm <b>Sửa</b> từng thẻ. Phí thường niên, tổ chức thẻ, hạng thẻ và điều kiện miễn phí có thể đã được điền từ trang thẻ: đối chiếu với trang (nguồn của thẻ), sửa nếu sai, rồi chọn trạng thái <b>verified</b>. Để trống = chưa rõ; 0 = miễn phí đã xác nhận.</p>
+        <p>Thẻ không muốn đưa lên DealHoi: bấm <b>Xoá</b>. Ưu đãi chỉ áp dụng cho thẻ đó bị xoá theo; ưu đãi áp dụng cho nhiều thẻ chỉ bỏ thẻ đó ra. Các lần nhập sau tự bỏ qua thẻ đã xoá, nên crawler hằng tuần không đưa nó trở lại. Muốn thêm lại: <b>Cho phép nhập lại</b> ở cuối trang Thẻ.</p>
         <p>Khi <code>report.md</code> có <b>Đề xuất cập nhật thẻ</b> (ngân hàng đổi phí…) cho trường đã có giá trị, cập nhật tay ở đây: crawler không ghi đè giá trị đã nhập. Kết quả nhập cũng ghi “Giữ giá trị đã nhập, trang thẻ ghi khác”.</p>
       </Section>
 

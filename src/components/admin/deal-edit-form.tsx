@@ -6,6 +6,7 @@ import { saveDealAction } from "@/app/admin/actions";
 import { CAP_PERIOD_LABELS, CHANNEL_LABELS } from "@/lib/domain/format";
 import { CAP_PERIODS, PAYMENT_CHANNELS, PUBLICATION_STATUSES, VERIFICATION_STATUSES } from "@/lib/domain/types";
 import { ActionFeedback } from "./action-feedback";
+import { MoneyInput } from "./money-input";
 
 type DealValues = Record<string, string | number | boolean | null>;
 export interface CardOption {
@@ -20,7 +21,11 @@ function Field({ name, label, value, type = "text", hint }: { name: string; labe
   return (
     <div>
       <Label htmlFor={name}>{label}</Label>
-      <Input id={name} name={name} type={type} defaultValue={value === null || value === undefined ? "" : String(value)} />
+      {name.endsWith("_vnd") ? (
+        <MoneyInput id={name} name={name} defaultValue={value === null || value === undefined ? "" : String(value)} />
+      ) : (
+        <Input id={name} name={name} type={type} defaultValue={value === null || value === undefined ? "" : String(value)} />
+      )}
       {hint && <p className="mt-1 text-xs text-ink-subtle">{hint}</p>}
     </div>
   );

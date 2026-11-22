@@ -165,6 +165,8 @@ export async function runImport(sql: TxSql, input: unknown, opts: ImportOptions)
         sources: new Map<string, { id: string; reviewed: boolean }>(),
         cards: new Map<string, string>(),
       };
+      // Cards deleted in /admin/cards stay deleted: their stubs, details and deal links are skipped.
+      const removedCards = new Set((await tx`select slug from removed_cards`).map((r) => r.slug as string));
 
       // Banks ---------------------------------------------------------------
       for (const b of parsed.banks) {
@@ -284,6 +286,10 @@ export async function runImport(sql: TxSql, input: unknown, opts: ImportOptions)
 
       // Cards -----------------------------------------------------------------
       for (const [index, c] of parsed.cards.entries()) {
+        if (removedCards.has(c.slug)) {
+          report.warnings.push({ entity: "cards", index, key: c.slug, message: "Thẻ đã bị xoá trong trang quản trị: bỏ qua" });
+          continue;
+        }
         let bankId = ids.banks.get(c.bank_slug);
         if (!bankId) {
           const [r] = await tx`select id from banks where slug = ${c.bank_slug}`;
@@ -346,6 +352,10 @@ export async function runImport(sql: TxSql, input: unknown, opts: ImportOptions)
 
       // Card details: fill only the fields still empty on an existing card ------
       for (const [index, c] of parsed.card_details.entries()) {
+        if (removedCards.has(c.slug)) {
+          report.warnings.push({ entity: "card_details", index, key: c.slug, message: "Thẻ đã bị xoá trong trang quản trị: bỏ qua" });
+          continue;
+        }
         const [ex] = await tx`select * from credit_cards where slug = ${c.slug}`;
         if (!ex) {
           report.errors.push({ entity: "card_details", index, key: c.slug, message: `Không tìm thấy thẻ "${c.slug}" (nhập stubs.json trước)` });
@@ -397,6 +407,18 @@ export async function runImport(sql: TxSql, input: unknown, opts: ImportOptions)
       // Deals -----------------------------------------------------------------
       for (const [index, d] of parsed.deals.entries()) {
         const issue = (message: string) => report.errors.push({ entity: "deals", index, key: d.import_key, message });
+        const removedLinks = d.cards.filter((c) => removedCards.has(c.card_slug));
+        if (removedLinks.length) {
+          d.cards = d.cards.filter((c) => !removedCards.has(c.card_slug));
+          const names = removedLinks.map((c) => c.card_slug).join(", ");
+          report.warnings.push({
+            entity: "deals",
+            index,
+            key: d.import_key,
+            message: d.cards.length ? `Bỏ thẻ đã xoá: ${names}` : `Bỏ qua: chỉ áp dụng cho thẻ đã xoá (${names})`,
+          });
+          if (!d.cards.length) continue;
+        }
         const catId = await categoryId(d.category_slug);
         if (!catId) {
           issue(`Không tìm thấy danh mục "${d.category_slug}"`);

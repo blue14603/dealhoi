@@ -5,6 +5,7 @@ import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { saveCardAction } from "@/app/admin/actions";
 import { VERIFICATION_STATUSES } from "@/lib/domain/types";
 import { ActionFeedback } from "./action-feedback";
+import { MoneyInput } from "./money-input";
 
 type Values = Record<string, string | number | boolean | null>;
 
@@ -29,12 +30,12 @@ export function CardEditForm({ id, card }: { id: string; card: Values }) {
         </div>
         <div>
           <Label htmlFor="annual_fee_vnd">Phí thường niên (VND)</Label>
-          <Input id="annual_fee_vnd" name="annual_fee_vnd" defaultValue={v("annual_fee_vnd")} />
+          <MoneyInput id="annual_fee_vnd" name="annual_fee_vnd" defaultValue={v("annual_fee_vnd")} />
           <p className="mt-1 text-xs text-ink-subtle">Để trống = chưa rõ. 0 = miễn phí đã xác nhận.</p>
         </div>
         <div>
           <Label htmlFor="minimum_income_vnd">Thu nhập tối thiểu công bố (VND/tháng)</Label>
-          <Input id="minimum_income_vnd" name="minimum_income_vnd" defaultValue={v("minimum_income_vnd")} />
+          <MoneyInput id="minimum_income_vnd" name="minimum_income_vnd" defaultValue={v("minimum_income_vnd")} />
         </div>
         <div className="md:col-span-2">
           <Label htmlFor="annual_fee_waiver_terms">Điều kiện miễn phí thường niên</Label>
